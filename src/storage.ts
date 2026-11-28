@@ -1,11 +1,12 @@
 import { isISODate } from './dates';
-import { type AppData, type DayOff, type Remote, DAY_OFF_TYPES } from './logic';
+import { type AppData, type DayOff, type Remote, DAY_OFF_TYPES, DEFAULT_RULES } from './logic';
+import { normalizeRules } from './settings';
 
 const KEY = 'remote-dayoffs-tracker:data';
 const BACKUP_KEY = 'remote-dayoffs-tracker:last-backup';
 
 export function emptyData(): AppData {
-  return { version: 1, dayOffs: [], remotes: [] };
+  return { version: 1, settings: { ...DEFAULT_RULES }, dayOffs: [], remotes: [] };
 }
 
 export function newId(): string {
@@ -55,7 +56,7 @@ export function parseData(raw: unknown): AppData {
     };
   });
 
-  return { version: 1, dayOffs, remotes };
+  return { version: 1, settings: normalizeRules(obj.settings), dayOffs, remotes };
 }
 
 export function loadData(): AppData {

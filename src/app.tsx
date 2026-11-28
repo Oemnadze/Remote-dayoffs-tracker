@@ -13,7 +13,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'summary', label: 'Summary', icon: 'M4 19V11M10 19V5M16 19v-6M22 19H2' },
   { id: 'dayoffs', label: 'Days off', icon: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4' },
   { id: 'remote', label: 'Remote', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18' },
-  { id: 'more', label: 'Backup', icon: 'M12 4v11M7 10l5 5 5-5M5 20h14' },
+  { id: 'more', label: 'Settings', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1' },
 ];
 
 export function App() {

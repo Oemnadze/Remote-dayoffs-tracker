@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'preact/hooks';
 import { formatDate, formatRange, todayISO } from '../dates';
 import {
-  type AppData, type EntryIssues, RULES, TYPE_LABEL, dayOffBalanceOn, fmt, remoteStatusOn,
+  type AppData, type EntryIssues, TYPE_LABEL, dayOffBalanceOn, fmt, remoteStatusOn,
 } from '../logic';
 import { PageHeader, plural } from '../ui';
 
 export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }) {
   const [date, setDate] = useState(todayISO());
-  const remote = useMemo(() => remoteStatusOn(date, data.remotes), [date, data.remotes]);
-  const bal = useMemo(() => dayOffBalanceOn(date, data.dayOffs), [date, data.dayOffs]);
+  const rules = data.settings;
+  const remote = useMemo(() => remoteStatusOn(date, data.remotes, rules), [date, data.remotes, rules]);
+  const bal = useMemo(() => dayOffBalanceOn(date, data.dayOffs, rules), [date, data.dayOffs, rules]);
 
   const warningList = [
     ...data.dayOffs
@@ -38,7 +39,7 @@ export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }
           <span class={remote.available < 0 ? 'big danger' : remote.available <= 5 ? 'big warn' : 'big'}>
             {remote.available}
           </span>
-          <span class="big-label">of {RULES.remoteLimit} available</span>
+          <span class="big-label">of {rules.remoteLimit} available</span>
         </div>
         <div class="detail">
           {plural(remote.used, 'day')} used between {formatDate(remote.windowStart, false)} and {formatDate(date, false)}
@@ -51,7 +52,7 @@ export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }
 
       <h3 class="section-title">Days off · {bal.year}</h3>
       {!bal.tracked ? (
-        <div class="card detail">Day-off tracking starts on 1 Jan {RULES.firstYear}.</div>
+        <div class="card detail">Day-off tracking starts on 1 Jan {rules.firstYear}.</div>
       ) : (
         <>
           <div class="card">
@@ -65,14 +66,14 @@ export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }
               {fmt(bal.carryover)} carried over + {fmt(bal.accrued)} accrued − {fmt(bal.regularTaken)} taken
             </div>
             {bal.regularBelowLimit && (
-              <div class="warn-line">⚠ Below the {RULES.regularMinBalance} limit</div>
+              <div class="warn-line">⚠ Below the −{fmt(rules.maxDeficit)} limit</div>
             )}
           </div>
 
           <div class="card rows">
-            <Row label="Regular left this year" value={fmt(bal.regularYearLeft)} sub={`of ${fmt(bal.carryover + RULES.regularPerYear)}`} />
-            <Row label="Floating day" value={fmt(bal.floatingLeft)} sub={`of ${RULES.floatingPerYear}`} bad={bal.floatingOver} />
-            <Row label="Sick days" value={fmt(bal.sickLeft)} sub={`of ${RULES.sickPerYear}`} bad={bal.sickOver} />
+            <Row label="Regular left this year" value={fmt(bal.regularYearLeft)} sub={`of ${fmt(bal.carryover + rules.regularPerYear)}`} />
+            <Row label={rules.floatingPerYear === 1 ? 'Floating day' : 'Floating days'} value={fmt(bal.floatingLeft)} sub={`of ${rules.floatingPerYear}`} bad={bal.floatingOver} />
+            <Row label="Sick days" value={fmt(bal.sickLeft)} sub={`of ${rules.sickPerYear}`} bad={bal.sickOver} />
             <Row label="Total left this year" value={fmt(bal.totalYearLeft)} sub="regular + floating" strong />
           </div>
         </>

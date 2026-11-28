@@ -14,7 +14,8 @@ No App Store, no developer account, nothing expires. Data stays on the phone.
 - Every calendar day counts, weekends included. Half days count as 0.5.
 - Balances "on a date" only count days on or before that date.
 
-All numbers live in `RULES` in [src/logic.ts](src/logic.ts).
+These are the defaults. Every number can be changed in the app under **Settings**
+(saved with your data and included in backups). Defaults: `DEFAULT_RULES` in [src/logic.ts](src/logic.ts).
 
 ## Develop
 

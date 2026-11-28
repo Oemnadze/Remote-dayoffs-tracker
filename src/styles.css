@@ -264,3 +264,23 @@ input[type='date']::-webkit-date-and-time-value { text-align: right; }
   min-width: 64px;
 }
 .tab.active { color: var(--accent); }
+
+/* Settings */
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 56px; padding: 8px 0;
+  border-bottom: 0.5px solid var(--line);
+}
+.form-card > .setting-row:last-child { border-bottom: 0; }
+.setting-text { display: flex; flex-direction: column; min-width: 0; }
+.setting-help { color: var(--muted); font-size: 13px; }
+.setting-help.danger { color: var(--danger); }
+.setting-row input {
+  flex: none; width: 76px;
+  text-align: right;
+  background: rgba(118, 118, 128, 0.12);
+  border: 0; border-radius: 8px;
+  padding: 6px 10px; min-height: 36px;
+  outline: none;
+}
+.primary-btn:disabled { opacity: 0.4; cursor: default; }

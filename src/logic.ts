@@ -1,26 +1,38 @@
 import { type ISODate, formatDate, fromDayNum, monthOf, toDayNum, yearOf } from './dates';
 
-/** All the policy numbers in one place. */
-export const RULES = {
+/** All the policy numbers. Editable in Settings; these are the defaults. */
+export interface Rules {
   /** Day-off balances are tracked from this calendar year on. */
-  firstYear: 2027,
+  firstYear: number;
   /** Regular days carried into the first tracked year. */
-  firstYearCarryover: 1,
+  firstYearCarryover: number;
   /** Regular days per year, accrued in 12 equal parts on the 1st of each month. */
-  regularPerYear: 25,
+  regularPerYear: number;
   /** Floating days per year, all available from 1 Jan, never carried over. */
-  floatingPerYear: 1,
+  floatingPerYear: number;
   /** Sick days per year, all available from 1 Jan, never carried over. */
-  sickPerYear: 10,
+  sickPerYear: number;
   /** At most this many unused regular days move to the next year. */
-  maxCarryover: 5,
-  /** The accrued regular balance must not go below this. */
-  regularMinBalance: -10,
+  maxCarryover: number;
+  /** The accrued regular balance may go down to −maxDeficit, not below. */
+  maxDeficit: number;
   /** Remote days: rolling window length in days (window includes the date itself). */
-  remoteWindowDays: 365,
+  remoteWindowDays: number;
   /** Remote days allowed in any rolling window. */
+  remoteLimit: number;
+}
+
+export const DEFAULT_RULES: Readonly<Rules> = Object.freeze({
+  firstYear: 2027,
+  firstYearCarryover: 1,
+  regularPerYear: 25,
+  floatingPerYear: 1,
+  sickPerYear: 10,
+  maxCarryover: 5,
+  maxDeficit: 10,
+  remoteWindowDays: 365,
   remoteLimit: 30,
-} as const;
+});
 
 export type DayOffType = 'regular' | 'floating' | 'sick';
 export const DAY_OFF_TYPES: DayOffType[] = ['regular', 'floating', 'sick'];
@@ -52,6 +64,7 @@ export interface Remote {
 
 export interface AppData {
   version: 1;
+  settings: Rules;
   dayOffs: DayOff[];
   remotes: Remote[];
 }
@@ -109,18 +122,18 @@ export function takenBetween(dayOffs: DayOff[], type: DayOffType, from: number, 
  * 31 Dec, capped at +5. A negative year-end balance (a deficit) is carried
  * forward as is, so it reduces next year's balance.
  */
-export function carryoverInto(year: number, dayOffs: DayOff[]): number {
-  let carry: number = RULES.firstYearCarryover;
-  for (let y = RULES.firstYear; y < year; y++) {
-    const left = carry + RULES.regularPerYear - takenBetween(dayOffs, 'regular', yearStart(y), yearEnd(y));
-    carry = Math.min(RULES.maxCarryover, left);
+export function carryoverInto(year: number, dayOffs: DayOff[], rules: Rules = DEFAULT_RULES): number {
+  let carry: number = rules.firstYearCarryover;
+  for (let y = rules.firstYear; y < year; y++) {
+    const left = carry + rules.regularPerYear - takenBetween(dayOffs, 'regular', yearStart(y), yearEnd(y));
+    carry = Math.min(rules.maxCarryover, left);
   }
   return carry;
 }
 
 /** Regular days accrued so far this year: 25/12 on the 1st of each month up to `date`. */
-export function accruedRegular(date: ISODate): number {
-  return (monthOf(date) * RULES.regularPerYear) / 12;
+export function accruedRegular(date: ISODate, rules: Rules = DEFAULT_RULES): number {
+  return (monthOf(date) * rules.regularPerYear) / 12;
 }
 
 export interface DayOffBalance {
@@ -148,9 +161,9 @@ export interface DayOffBalance {
 }
 
 /** Day-off balances as of `date`, counting only days taken on or before it. */
-export function dayOffBalanceOn(date: ISODate, dayOffs: DayOff[]): DayOffBalance {
+export function dayOffBalanceOn(date: ISODate, dayOffs: DayOff[], rules: Rules = DEFAULT_RULES): DayOffBalance {
   const year = yearOf(date);
-  if (year < RULES.firstYear) {
+  if (year < rules.firstYear) {
     return {
       date, year, tracked: false, carryover: 0, accrued: 0,
       regularTaken: 0, floatingTaken: 0, sickTaken: 0,
@@ -160,52 +173,52 @@ export function dayOffBalanceOn(date: ISODate, dayOffs: DayOff[]): DayOffBalance
   }
   const from = yearStart(year);
   const to = toDayNum(date);
-  const carryover = carryoverInto(year, dayOffs);
-  const accrued = accruedRegular(date);
+  const carryover = carryoverInto(year, dayOffs, rules);
+  const accrued = accruedRegular(date, rules);
   const regularTaken = takenBetween(dayOffs, 'regular', from, to);
   const floatingTaken = takenBetween(dayOffs, 'floating', from, to);
   const sickTaken = takenBetween(dayOffs, 'sick', from, to);
   const regularNow = carryover + accrued - regularTaken;
-  const regularYearLeft = carryover + RULES.regularPerYear - regularTaken;
-  const floatingLeft = RULES.floatingPerYear - floatingTaken;
-  const sickLeft = RULES.sickPerYear - sickTaken;
+  const regularYearLeft = carryover + rules.regularPerYear - regularTaken;
+  const floatingLeft = rules.floatingPerYear - floatingTaken;
+  const sickLeft = rules.sickPerYear - sickTaken;
   return {
     date, year, tracked: true, carryover, accrued,
     regularTaken, floatingTaken, sickTaken,
     regularNow, regularYearLeft, floatingLeft, sickLeft,
     totalYearLeft: regularYearLeft + floatingLeft,
-    regularBelowLimit: regularNow < RULES.regularMinBalance - EPS,
+    regularBelowLimit: regularNow < -rules.maxDeficit - EPS,
     floatingOver: floatingLeft < -EPS,
     sickOver: sickLeft < -EPS,
   };
 }
 
 /** Problems caused by this entry, given everything taken before it. */
-export function dayOffIssues(entry: DayOff, dayOffs: DayOff[]): string[] {
-  const days = expandDayOff(entry).filter(({ day }) => day >= yearStart(RULES.firstYear));
+export function dayOffIssues(entry: DayOff, dayOffs: DayOff[], rules: Rules = DEFAULT_RULES): string[] {
+  const days = expandDayOff(entry).filter(({ day }) => day >= yearStart(rules.firstYear));
   if (days.length === 0) return []; // before tracking starts: not counted, nothing to warn about
 
   const issues: string[] = [];
   if (entry.type === 'regular') {
     let worst: DayOffBalance | null = null;
     for (const { day } of days) {
-      const b = dayOffBalanceOn(fromDayNum(day), dayOffs);
+      const b = dayOffBalanceOn(fromDayNum(day), dayOffs, rules);
       if (b.regularBelowLimit && (!worst || b.regularNow < worst.regularNow)) worst = b;
     }
     if (worst) {
-      issues.push(`Regular balance drops to ${fmt(worst.regularNow)} on ${formatDate(worst.date, false)} (limit ${RULES.regularMinBalance})`);
+      issues.push(`Regular balance drops to ${fmt(worst.regularNow)} on ${formatDate(worst.date, false)} (limit -${fmt(rules.maxDeficit)})`);
     }
   } else {
     const flaggedYears = new Set<number>();
     for (const { day } of days) {
-      const b = dayOffBalanceOn(fromDayNum(day), dayOffs);
+      const b = dayOffBalanceOn(fromDayNum(day), dayOffs, rules);
       if (flaggedYears.has(b.year)) continue;
       if (entry.type === 'floating' && b.floatingOver) {
-        issues.push(`More than ${RULES.floatingPerYear} floating day in ${b.year}`);
+        issues.push(`More than ${rules.floatingPerYear} floating day${rules.floatingPerYear === 1 ? "" : "s"} in ${b.year}`);
         flaggedYears.add(b.year);
       }
       if (entry.type === 'sick' && b.sickOver) {
-        issues.push(`More than ${RULES.sickPerYear} sick days in ${b.year}`);
+        issues.push(`More than ${rules.sickPerYear} sick days in ${b.year}`);
         flaggedYears.add(b.year);
       }
     }
@@ -237,16 +250,16 @@ export interface RemoteStatus {
 }
 
 /** Remote days used/available in the rolling window ending on `date`. Later days are ignored. */
-export function remoteStatusOn(date: ISODate, remotes: Remote[]): RemoteStatus {
+export function remoteStatusOn(date: ISODate, remotes: Remote[], rules: Rules = DEFAULT_RULES): RemoteStatus {
   const end = toDayNum(date);
-  const start = end - RULES.remoteWindowDays + 1;
+  const start = end - rules.remoteWindowDays + 1;
   const inWindow = remoteDayNums(remotes).filter((d) => d >= start && d <= end);
   return {
     date,
     windowStart: fromDayNum(start),
     used: inWindow.length,
-    available: RULES.remoteLimit - inWindow.length,
-    nextFreeDate: inWindow.length ? fromDayNum(inWindow[0] + RULES.remoteWindowDays) : null,
+    available: rules.remoteLimit - inWindow.length,
+    nextFreeDate: inWindow.length ? fromDayNum(inWindow[0] + rules.remoteWindowDays) : null,
   };
 }
 
@@ -255,23 +268,23 @@ export function remoteStatusOn(date: ISODate, remotes: Remote[]): RemoteStatus {
  * Any over-full window is caught by checking windows that end on a remote day.
  * Returns a map day number → count in that window.
  */
-export function remoteViolations(remotes: Remote[]): Map<number, number> {
+export function remoteViolations(remotes: Remote[], rules: Rules = DEFAULT_RULES): Map<number, number> {
   const days = remoteDayNums(remotes);
   const out = new Map<number, number>();
   let lo = 0;
   for (let hi = 0; hi < days.length; hi++) {
-    while (days[lo] < days[hi] - RULES.remoteWindowDays + 1) lo++;
+    while (days[lo] < days[hi] - rules.remoteWindowDays + 1) lo++;
     const count = hi - lo + 1;
-    if (count > RULES.remoteLimit) out.set(days[hi], count);
+    if (count > rules.remoteLimit) out.set(days[hi], count);
   }
   return out;
 }
 
-export function remoteIssues(entry: Remote, violations: Map<number, number>): string[] {
+export function remoteIssues(entry: Remote, violations: Map<number, number>, rules: Rules = DEFAULT_RULES): string[] {
   for (let d = toDayNum(entry.start), end = toDayNum(entry.end); d <= end; d++) {
     const count = violations.get(d);
     if (count !== undefined) {
-      return [`${count} remote days in the year ending ${formatDate(fromDayNum(d), false)} (limit ${RULES.remoteLimit})`];
+      return [`${count} remote days in the ${rules.remoteWindowDays} days ending ${formatDate(fromDayNum(d), false)} (limit ${rules.remoteLimit})`];
     }
   }
   return [];
@@ -287,13 +300,13 @@ export interface EntryIssues {
 export function allIssues(data: AppData): EntryIssues {
   const dayOffs = new Map<string, string[]>();
   for (const e of data.dayOffs) {
-    const issues = dayOffIssues(e, data.dayOffs);
+    const issues = dayOffIssues(e, data.dayOffs, data.settings);
     if (issues.length) dayOffs.set(e.id, issues);
   }
-  const violations = remoteViolations(data.remotes);
+  const violations = remoteViolations(data.remotes, data.settings);
   const remotes = new Map<string, string[]>();
   for (const r of data.remotes) {
-    const issues = remoteIssues(r, violations);
+    const issues = remoteIssues(r, violations, data.settings);
     if (issues.length) remotes.set(r.id, issues);
   }
   return { dayOffs, remotes };

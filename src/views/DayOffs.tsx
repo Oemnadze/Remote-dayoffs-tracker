@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { formatRange, toDayNum, todayISO } from '../dates';
 import {
-  type AppData, type DayOff, type DayOffType, DAY_OFF_TYPES, RULES, TYPE_LABEL,
+  type AppData, type DayOff, type DayOffType, DAY_OFF_TYPES, TYPE_LABEL,
   dayOffAmount, dayOffsOverlap, fmt, takenBetween,
 } from '../logic';
 import { newId } from '../storage';
@@ -43,7 +43,7 @@ export function DayOffs({ data, setData, issues }: Props) {
           <h3 class="section-title">
             {year}
             <span class="section-sub">
-              {year < RULES.firstYear
+              {year < data.settings.firstYear
                 ? 'not counted'
                 : DAY_OFF_TYPES.map((t) => `${TYPE_LABEL[t]} ${fmt(takenInYear(data.dayOffs, t, year))}`).join(' · ')}
             </span>
