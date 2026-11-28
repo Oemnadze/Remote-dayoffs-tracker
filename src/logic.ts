@@ -20,6 +20,22 @@ export interface Rules {
   remoteWindowDays: number;
   /** Remote days allowed in any rolling window. */
   remoteLimit: number;
+
+  // Optional features (all on by default).
+  /** On: regular days arrive monthly. Off: all of them are available from 1 Jan. */
+  useAccrual: boolean;
+  /** On: up to maxCarryover unused days move to next year. Off: unused days are lost (a deficit still moves). */
+  useCarryover: boolean;
+  /** On: warn when the regular balance goes below −maxDeficit. */
+  useDeficitLimit: boolean;
+  /** On: floating days exist. */
+  useFloating: boolean;
+  /** On: sick days are capped at sickPerYear. Off: logged and counted, no cap. */
+  useSickLimit: boolean;
+  /** On: track remote days. Off: the Remote tab and card are hidden. */
+  useRemote: boolean;
+  /** On: limit applies to any rolling window of remoteWindowDays. Off: limit per calendar year. */
+  remoteRolling: boolean;
 }
 
 export const DEFAULT_RULES: Readonly<Rules> = Object.freeze({
@@ -32,6 +48,13 @@ export const DEFAULT_RULES: Readonly<Rules> = Object.freeze({
   maxDeficit: 10,
   remoteWindowDays: 365,
   remoteLimit: 30,
+  useAccrual: true,
+  useCarryover: true,
+  useDeficitLimit: true,
+  useFloating: true,
+  useSickLimit: true,
+  useRemote: true,
+  remoteRolling: true,
 });
 
 export type DayOffType = 'regular' | 'floating' | 'sick';
@@ -126,13 +149,14 @@ export function carryoverInto(year: number, dayOffs: DayOff[], rules: Rules = DE
   let carry: number = rules.firstYearCarryover;
   for (let y = rules.firstYear; y < year; y++) {
     const left = carry + rules.regularPerYear - takenBetween(dayOffs, 'regular', yearStart(y), yearEnd(y));
-    carry = Math.min(rules.maxCarryover, left);
+    carry = rules.useCarryover ? Math.min(rules.maxCarryover, left) : Math.min(0, left);
   }
   return carry;
 }
 
-/** Regular days accrued so far this year: 25/12 on the 1st of each month up to `date`. */
+/** Regular days accrued so far this year: 1/12 of the yearly days on the 1st of each month (or all if accrual is off). */
 export function accruedRegular(date: ISODate, rules: Rules = DEFAULT_RULES): number {
+  if (!rules.useAccrual) return rules.regularPerYear;
   return (monthOf(date) * rules.regularPerYear) / 12;
 }
 
@@ -180,16 +204,16 @@ export function dayOffBalanceOn(date: ISODate, dayOffs: DayOff[], rules: Rules =
   const sickTaken = takenBetween(dayOffs, 'sick', from, to);
   const regularNow = carryover + accrued - regularTaken;
   const regularYearLeft = carryover + rules.regularPerYear - regularTaken;
-  const floatingLeft = rules.floatingPerYear - floatingTaken;
+  const floatingLeft = rules.useFloating ? rules.floatingPerYear - floatingTaken : 0;
   const sickLeft = rules.sickPerYear - sickTaken;
   return {
     date, year, tracked: true, carryover, accrued,
     regularTaken, floatingTaken, sickTaken,
     regularNow, regularYearLeft, floatingLeft, sickLeft,
     totalYearLeft: regularYearLeft + floatingLeft,
-    regularBelowLimit: regularNow < -rules.maxDeficit - EPS,
-    floatingOver: floatingLeft < -EPS,
-    sickOver: sickLeft < -EPS,
+    regularBelowLimit: rules.useDeficitLimit && regularNow < -rules.maxDeficit - EPS,
+    floatingOver: rules.useFloating && floatingLeft < -EPS,
+    sickOver: rules.useSickLimit && sickLeft < -EPS,
   };
 }
 
@@ -239,27 +263,35 @@ function remoteDayNums(remotes: Remote[]): number[] {
 
 export interface RemoteStatus {
   date: ISODate;
-  /** First day of the 365-day window that ends on `date`. */
+  /** First day counted: start of the rolling window, or 1 Jan in calendar-year mode. */
   windowStart: ISODate;
-  /** Remote days in the window, including `date` itself. */
+  /** Remote days from windowStart up to and including `date`. */
   used: number;
   /** remoteLimit − used. Negative means over the limit. */
   available: number;
-  /** When the oldest counted day leaves the window, or null if none used. */
+  /** Rolling mode: when the oldest counted day leaves the window (null if none used). Calendar mode: next 1 Jan. */
   nextFreeDate: ISODate | null;
 }
 
-/** Remote days used/available in the rolling window ending on `date`. Later days are ignored. */
+/** First counted day for a window that ends on day `end`. Never decreases as `end` grows. */
+function windowStartFor(end: number, rules: Rules): number {
+  return rules.remoteRolling ? end - rules.remoteWindowDays + 1 : yearStart(yearOf(fromDayNum(end)));
+}
+
+/** Remote days used/available in the window ending on `date`. Later days are ignored. */
 export function remoteStatusOn(date: ISODate, remotes: Remote[], rules: Rules = DEFAULT_RULES): RemoteStatus {
   const end = toDayNum(date);
-  const start = end - rules.remoteWindowDays + 1;
+  const start = windowStartFor(end, rules);
   const inWindow = remoteDayNums(remotes).filter((d) => d >= start && d <= end);
+  let nextFreeDate: ISODate | null;
+  if (rules.remoteRolling) nextFreeDate = inWindow.length ? fromDayNum(inWindow[0] + rules.remoteWindowDays) : null;
+  else nextFreeDate = `${yearOf(date) + 1}-01-01`;
   return {
     date,
     windowStart: fromDayNum(start),
     used: inWindow.length,
     available: rules.remoteLimit - inWindow.length,
-    nextFreeDate: inWindow.length ? fromDayNum(inWindow[0] + rules.remoteWindowDays) : null,
+    nextFreeDate,
   };
 }
 
@@ -273,7 +305,8 @@ export function remoteViolations(remotes: Remote[], rules: Rules = DEFAULT_RULES
   const out = new Map<number, number>();
   let lo = 0;
   for (let hi = 0; hi < days.length; hi++) {
-    while (days[lo] < days[hi] - rules.remoteWindowDays + 1) lo++;
+    const start = windowStartFor(days[hi], rules);
+    while (days[lo] < start) lo++;
     const count = hi - lo + 1;
     if (count > rules.remoteLimit) out.set(days[hi], count);
   }
@@ -283,9 +316,12 @@ export function remoteViolations(remotes: Remote[], rules: Rules = DEFAULT_RULES
 export function remoteIssues(entry: Remote, violations: Map<number, number>, rules: Rules = DEFAULT_RULES): string[] {
   for (let d = toDayNum(entry.start), end = toDayNum(entry.end); d <= end; d++) {
     const count = violations.get(d);
-    if (count !== undefined) {
-      return [`${count} remote days in the ${rules.remoteWindowDays} days ending ${formatDate(fromDayNum(d), false)} (limit ${rules.remoteLimit})`];
-    }
+    if (count === undefined) continue;
+    const day = fromDayNum(d);
+    const where = rules.remoteRolling
+      ? `in the ${rules.remoteWindowDays} days ending ${formatDate(day, false)}`
+      : `in ${yearOf(day)} by ${formatDate(day, false)}`;
+    return [`${count} remote days ${where} (limit ${rules.remoteLimit})`];
   }
   return [];
 }
@@ -303,8 +339,9 @@ export function allIssues(data: AppData): EntryIssues {
     const issues = dayOffIssues(e, data.dayOffs, data.settings);
     if (issues.length) dayOffs.set(e.id, issues);
   }
-  const violations = remoteViolations(data.remotes, data.settings);
   const remotes = new Map<string, string[]>();
+  if (!data.settings.useRemote) return { dayOffs, remotes };
+  const violations = remoteViolations(data.remotes, data.settings);
   for (const r of data.remotes) {
     const issues = remoteIssues(r, violations, data.settings);
     if (issues.length) remotes.set(r.id, issues);

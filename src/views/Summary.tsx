@@ -16,7 +16,7 @@ export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }
       .filter((e) => issues.dayOffs.has(e.id))
       .map((e) => ({ key: e.id, start: e.start, what: `${TYPE_LABEL[e.type]} · ${formatRange(e.start, e.end)}`, msgs: issues.dayOffs.get(e.id)! })),
     ...data.remotes
-      .filter((e) => issues.remotes.has(e.id))
+      .filter((e) => rules.useRemote && issues.remotes.has(e.id))
       .map((e) => ({ key: e.id, start: e.start, what: `Remote ${e.country} · ${formatRange(e.start, e.end)}`, msgs: issues.remotes.get(e.id)! })),
   ].sort((a, b) => a.start.localeCompare(b.start));
 
@@ -33,22 +33,30 @@ export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }
       </div>
       <p class="hint">Counts everything taken up to and including {formatDate(date)}.</p>
 
-      <h3 class="section-title">Remote days</h3>
-      <div class="card">
-        <div class="big-stat">
-          <span class={remote.available < 0 ? 'big danger' : remote.available <= 5 ? 'big warn' : 'big'}>
-            {remote.available}
-          </span>
-          <span class="big-label">of {rules.remoteLimit} available</span>
-        </div>
-        <div class="detail">
-          {plural(remote.used, 'day')} used between {formatDate(remote.windowStart, false)} and {formatDate(date, false)}
-        </div>
-        {remote.nextFreeDate && (
-          <div class="detail">Oldest counted day stops counting on {formatDate(remote.nextFreeDate)}</div>
-        )}
-        {remote.available < 0 && <div class="warn-line">⚠ Over the limit by {plural(-remote.available, 'day')}</div>}
-      </div>
+      {rules.useRemote && (
+        <>
+          <h3 class="section-title">Remote days</h3>
+          <div class="card">
+            <div class="big-stat">
+              <span class={remote.available < 0 ? 'big danger' : remote.available <= 5 ? 'big warn' : 'big'}>
+                {remote.available}
+              </span>
+              <span class="big-label">of {rules.remoteLimit} available</span>
+            </div>
+            <div class="detail">
+              {plural(remote.used, 'day')} used between {formatDate(remote.windowStart, false)} and {formatDate(date, false)}
+            </div>
+            {remote.nextFreeDate && (
+              <div class="detail">
+                {rules.remoteRolling
+                  ? `Oldest counted day stops counting on ${formatDate(remote.nextFreeDate)}`
+                  : `Resets to ${rules.remoteLimit} on ${formatDate(remote.nextFreeDate)}`}
+              </div>
+            )}
+            {remote.available < 0 && <div class="warn-line">⚠ Over the limit by {plural(-remote.available, 'day')}</div>}
+          </div>
+        </>
+      )}
 
       <h3 class="section-title">Days off · {bal.year}</h3>
       {!bal.tracked ? (
@@ -60,10 +68,10 @@ export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }
               <span class={bal.regularBelowLimit ? 'big danger' : bal.regularNow < 0 ? 'big warn' : 'big'}>
                 {fmt(bal.regularNow)}
               </span>
-              <span class="big-label">regular days available now</span>
+              <span class="big-label">{rules.useAccrual ? 'regular days available now' : 'regular days left this year'}</span>
             </div>
             <div class="detail">
-              {fmt(bal.carryover)} carried over + {fmt(bal.accrued)} accrued − {fmt(bal.regularTaken)} taken
+              {fmt(bal.carryover)} carried over + {fmt(bal.accrued)} {rules.useAccrual ? 'accrued' : 'yearly'} − {fmt(bal.regularTaken)} taken
             </div>
             {bal.regularBelowLimit && (
               <div class="warn-line">⚠ Below the −{fmt(rules.maxDeficit)} limit</div>
@@ -71,10 +79,18 @@ export function Summary({ data, issues }: { data: AppData; issues: EntryIssues }
           </div>
 
           <div class="card rows">
-            <Row label="Regular left this year" value={fmt(bal.regularYearLeft)} sub={`of ${fmt(bal.carryover + rules.regularPerYear)}`} />
-            <Row label={rules.floatingPerYear === 1 ? 'Floating day' : 'Floating days'} value={fmt(bal.floatingLeft)} sub={`of ${rules.floatingPerYear}`} bad={bal.floatingOver} />
-            <Row label="Sick days" value={fmt(bal.sickLeft)} sub={`of ${rules.sickPerYear}`} bad={bal.sickOver} />
-            <Row label="Total left this year" value={fmt(bal.totalYearLeft)} sub="regular + floating" strong />
+            {rules.useAccrual && (
+              <Row label="Regular left this year" value={fmt(bal.regularYearLeft)} sub={`of ${fmt(bal.carryover + rules.regularPerYear)}`} />
+            )}
+            {rules.useFloating && (
+              <Row label={rules.floatingPerYear === 1 ? 'Floating day' : 'Floating days'} value={fmt(bal.floatingLeft)} sub={`of ${fmt(rules.floatingPerYear)}`} bad={bal.floatingOver} />
+            )}
+            {rules.useSickLimit
+              ? <Row label="Sick days" value={fmt(bal.sickLeft)} sub={`of ${fmt(rules.sickPerYear)}`} bad={bal.sickOver} />
+              : <Row label="Sick days taken" value={fmt(bal.sickTaken)} />}
+            {rules.useFloating && (
+              <Row label="Total left this year" value={fmt(bal.totalYearLeft)} sub="regular + floating" strong />
+            )}
           </div>
         </>
       )}

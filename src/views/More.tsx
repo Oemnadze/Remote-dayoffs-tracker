@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks';
 import { todayISO } from '../dates';
 import { type AppData, type Rules, DEFAULT_RULES, fmt } from '../logic';
-import { RULE_FIELDS, type RuleField, checkRule } from '../settings';
+import {
+  NUMBER_FIELDS, RULE_FIELDS, SWITCH_FIELDS, type NumberKey, type RuleField, type SwitchKey, checkRule, isActive,
+} from '../settings';
 import { getLastBackup, parseData, setLastBackup } from '../storage';
 import { PageHeader } from '../ui';
 
@@ -32,12 +34,15 @@ export function More({ data, setData }: Props) {
   );
 }
 
-// ───────────────────────── Numbers ─────────────────────────
+// ───────────────────────── Numbers & switches ─────────────────────────
 
-type Draft = Record<keyof Rules, string>;
+type NumberDraft = Record<NumberKey, string>;
+type Switches = Pick<Rules, SwitchKey>;
 
-const toDraft = (r: Rules): Draft =>
-  Object.fromEntries(RULE_FIELDS.map((f) => [f.key, String(r[f.key])])) as Draft;
+const toNumberDraft = (r: Rules): NumberDraft =>
+  Object.fromEntries(NUMBER_FIELDS.map((f) => [f.key, String(r[f.key])])) as NumberDraft;
+const toSwitches = (r: Rules): Switches =>
+  Object.fromEntries(SWITCH_FIELDS.map((f) => [f.key, r[f.key]])) as Switches;
 
 const parseNum = (s: string): number => (s.trim() === '' ? NaN : Number(s.trim().replace(',', '.')));
 
@@ -48,58 +53,89 @@ function RulesEditor(props: {
   onSave: (r: Rules) => void;
 }) {
   const { rules, message, onMessage: setMessage, onSave } = props;
-  const [draft, setDraft] = useState<Draft>(() => toDraft(rules));
+  const [numbers, setNumbers] = useState<NumberDraft>(() => toNumberDraft(rules));
+  const [switches, setSwitches] = useState<Switches>(() => toSwitches(rules));
 
+  // Hidden fields keep their saved value, so only shown ones are checked.
+  const shown = NUMBER_FIELDS.filter((f) => isActive(f, switches));
   const errors = Object.fromEntries(
-    RULE_FIELDS.map((f) => [f.key, checkRule(f, parseNum(draft[f.key]))]),
-  ) as Record<keyof Rules, string | null>;
-  const valid = RULE_FIELDS.every((f) => !errors[f.key]);
-  const changed = RULE_FIELDS.some((f) => parseNum(draft[f.key]) !== rules[f.key]);
-  const isDefault = RULE_FIELDS.every((f) => rules[f.key] === DEFAULT_RULES[f.key]);
+    shown.map((f) => [f.key, checkRule(f, parseNum(numbers[f.key]))]),
+  ) as Partial<Record<NumberKey, string | null>>;
+  const valid = shown.every((f) => !errors[f.key]);
+
+  const next: Rules = { ...rules, ...switches };
+  if (valid) for (const f of shown) next[f.key] = parseNum(numbers[f.key]);
+  const keys = Object.keys(DEFAULT_RULES) as (keyof Rules)[];
+  const changed = keys.some((k) => next[k] !== rules[k]);
+  const isDefault = keys.every((k) => rules[k] === DEFAULT_RULES[k]);
 
   const save = (ev: Event) => {
     ev.preventDefault();
     if (!valid || !changed) return;
-    const next = { ...rules };
-    for (const f of RULE_FIELDS) next[f.key] = parseNum(draft[f.key]);
     onSave(next);
-    setMessage('Saved. All balances now use these numbers.');
+    setMessage('Saved. All balances now use these settings.');
   };
 
   const reset = () => {
-    if (!confirm('Put all numbers back to the defaults?')) return;
+    if (!confirm('Put all settings back to the defaults?')) return;
     onSave({ ...DEFAULT_RULES });
     setMessage('Back to defaults.');
   };
 
-  const fieldRows = (group: RuleField['group']) =>
-    RULE_FIELDS.filter((f) => f.group === group).map((f) => (
+  const row = (f: RuleField) => {
+    if (f.kind === 'switch') {
+      const on = switches[f.key];
+      return (
+        <label class="setting-row" key={f.key}>
+          <span class="setting-text">
+            <span>{f.label}</span>
+            <span class="setting-help">{on ? f.help : f.offHelp}</span>
+          </span>
+          <input
+            type="checkbox"
+            class="switch"
+            checked={on}
+            onChange={(e) => {
+              const value = e.currentTarget.checked;
+              setSwitches((s) => ({ ...s, [f.key]: value }));
+              setMessage('');
+            }}
+          />
+        </label>
+      );
+    }
+    const error = errors[f.key];
+    return (
       <label class="setting-row" key={f.key}>
         <span class="setting-text">
           <span>{f.label}</span>
-          <span class={errors[f.key] ? 'setting-help danger' : 'setting-help'}>{errors[f.key] ?? f.help}</span>
+          <span class={error ? 'setting-help danger' : 'setting-help'}>{error ?? f.help}</span>
         </span>
         <input
           type="text"
           inputMode={f.min < 0 ? 'text' : f.integer ? 'numeric' : 'decimal'}
-          value={draft[f.key]}
+          value={numbers[f.key]}
           onInput={(e) => {
             const value = e.currentTarget.value;
-            setDraft((d) => ({ ...d, [f.key]: value }));
+            setNumbers((d) => ({ ...d, [f.key]: value }));
             setMessage('');
           }}
         />
       </label>
-    ));
+    );
+  };
+
+  const rows = (group: RuleField['group']) =>
+    RULE_FIELDS.filter((f) => f.group === group && isActive(f, switches)).map(row);
 
   return (
     <form onSubmit={save}>
       <h3 class="section-title">Day offs</h3>
-      <div class="card form-card">{fieldRows('dayoffs')}</div>
+      <div class="card form-card">{rows('dayoffs')}</div>
       <h3 class="section-title">Remote days</h3>
-      <div class="card form-card">{fieldRows('remote')}</div>
+      <div class="card form-card">{rows('remote')}</div>
       <p class="hint">Changes apply to every year, past ones included.</p>
-      <button type="submit" class="primary-btn" disabled={!valid || !changed}>Save numbers</button>
+      <button type="submit" class="primary-btn" disabled={!valid || !changed}>Save settings</button>
       {!isDefault && <button type="button" class="secondary-btn" onClick={reset}>Reset to defaults</button>}
       {message && <p class="hint">{message}</p>}
     </form>
@@ -180,23 +216,35 @@ function Backup({ data, setData }: Props) {
 
 // ───────────────────────── Rules text ─────────────────────────
 
-function HowItCounts({ rules }: { rules: Rules }) {
+function HowItCounts({ rules: r }: { rules: Rules }) {
   return (
     <>
       <h3 class="section-title">How it counts</h3>
       <div class="card">
         <ul class="rules">
-          <li>Day offs are counted from 1 Jan {rules.firstYear}, starting with {fmt(rules.firstYearCarryover)} carried-over day(s).</li>
+          <li>Day offs are counted from 1 Jan {r.firstYear}, starting with {fmt(r.firstYearCarryover)} carried-over day(s).</li>
           <li>
-            Regular: {fmt(rules.regularPerYear)} a year, {fmt(rules.regularPerYear / 12)} added on the 1st of each month.
-            The balance so far must not go below −{fmt(rules.maxDeficit)}.
+            Regular: {fmt(r.regularPerYear)} a year,{' '}
+            {r.useAccrual ? `${fmt(r.regularPerYear / 12)} added on the 1st of each month.` : 'all available from 1 Jan.'}
+            {r.useDeficitLimit && ` The balance so far must not go below −${fmt(r.maxDeficit)}.`}
           </li>
-          <li>Up to {fmt(rules.maxCarryover)} unused regular days move to next year. A deficit moves too.</li>
           <li>
-            Floating: {fmt(rules.floatingPerYear)} a year. Sick: {fmt(rules.sickPerYear)} a year. Both are available
-            from 1 Jan and never carry over.
+            {r.useCarryover
+              ? `Up to ${fmt(r.maxCarryover)} unused regular days move to next year. A deficit moves too.`
+              : 'Unused regular days are lost on 31 Dec. A deficit still moves to next year.'}
           </li>
-          <li>Remote: at most {rules.remoteLimit} days in any {rules.remoteWindowDays}-day window.</li>
+          {r.useFloating && <li>Floating: {fmt(r.floatingPerYear)} a year, available from 1 Jan, never carried over.</li>}
+          <li>
+            {r.useSickLimit
+              ? `Sick: ${fmt(r.sickPerYear)} a year, available from 1 Jan, never carried over.`
+              : 'Sick days are logged with no yearly cap.'}
+          </li>
+          {r.useRemote && (
+            <li>
+              Remote: at most {r.remoteLimit} days{' '}
+              {r.remoteRolling ? `in any ${r.remoteWindowDays}-day window.` : 'per calendar year (resets on 1 Jan).'}
+            </li>
+          )}
           <li>Every calendar day counts, weekends included. Half days count as 0.5.</li>
         </ul>
       </div>

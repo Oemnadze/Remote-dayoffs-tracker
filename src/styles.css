@@ -214,6 +214,7 @@ input[type='date']::-webkit-date-and-time-value { text-align: right; }
 .seg.active { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
 
 .switch {
+  flex: none;
   -webkit-appearance: none; appearance: none;
   width: 51px; height: 31px; border-radius: 16px;
   background: rgba(120, 120, 128, 0.32);
@@ -275,7 +276,7 @@ input[type='date']::-webkit-date-and-time-value { text-align: right; }
 .setting-text { display: flex; flex-direction: column; min-width: 0; }
 .setting-help { color: var(--muted); font-size: 13px; }
 .setting-help.danger { color: var(--danger); }
-.setting-row input {
+.setting-row input[type='text'] {
   flex: none; width: 76px;
   text-align: right;
   background: rgba(118, 118, 128, 0.12);

@@ -33,7 +33,7 @@ export function App() {
         {tab === 'more' && <More data={data} setData={setData} />}
       </main>
       <nav class="tab-bar">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.id !== 'remote' || data.settings.useRemote).map((t) => (
           <button
             type="button"
             key={t.id}

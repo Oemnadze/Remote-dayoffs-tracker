@@ -45,7 +45,11 @@ export function DayOffs({ data, setData, issues }: Props) {
             <span class="section-sub">
               {year < data.settings.firstYear
                 ? 'not counted'
-                : DAY_OFF_TYPES.map((t) => `${TYPE_LABEL[t]} ${fmt(takenInYear(data.dayOffs, t, year))}`).join(' · ')}
+                : DAY_OFF_TYPES
+                    .map((t) => [t, takenInYear(data.dayOffs, t, year)] as const)
+                    .filter(([t, n]) => t !== 'floating' || data.settings.useFloating || n > 0)
+                    .map(([t, n]) => `${TYPE_LABEL[t]} ${fmt(n)}`)
+                    .join(' · ')}
             </span>
           </h3>
           <ul class="card list">
@@ -68,6 +72,7 @@ export function DayOffs({ data, setData, issues }: Props) {
         <DayOffForm
           initial={editing === 'new' ? null : editing}
           others={data.dayOffs.filter((e) => editing === 'new' || e.id !== editing.id)}
+          floating={data.settings.useFloating}
           onSave={save}
           onDelete={remove}
           onClose={() => setEditing(null)}
@@ -82,6 +87,8 @@ function takenInYear(dayOffs: DayOff[], type: DayOffType, year: number): number 
 }
 
 function DayOffForm(props: {
+  /** Floating days enabled in settings. */
+  floating: boolean;
   initial: DayOff | null;
   others: DayOff[];
   onSave: (e: DayOff) => void;
@@ -125,7 +132,7 @@ function DayOffForm(props: {
     <Sheet title={init ? 'Edit day off' : 'New day off'} formId="dayoff-form" onClose={props.onClose}>
       <form id="dayoff-form" onSubmit={submit}>
         <div class="segmented" role="radiogroup">
-          {DAY_OFF_TYPES.map((t) => (
+          {DAY_OFF_TYPES.filter((t) => t !== 'floating' || props.floating || init?.type === 'floating').map((t) => (
             <button type="button" key={t} class={type === t ? 'seg active' : 'seg'} onClick={() => setType(t)}>
               {TYPE_LABEL[t]}
             </button>
